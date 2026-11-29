@@ -90,11 +90,8 @@ token = method.opal.token.create({
     },
 })
 
-# Retrieve session state or deactivate using an Opal token
+# Retrieve session state and list events using an Opal token
 session_from_token = method.opal.token.retrieve(token["token"])
-method.opal.token.deactivate(token["token"])
-
-# List events recorded for an Opal token
 events = method.opal.events.list(token["token"])
 
 # Retrieve an Opal session by ID or release Balance Transfer payments (secret key)
@@ -103,6 +100,9 @@ released = method.opal.sessions.release_payments(
     token["session_id"],
     {"source": "acc_Zc4F2aTLt8CBt"},
 )
+
+# Deactivate the Opal token when finished
+method.opal.token.deactivate(token["token"])
 ```
 
 ## Entities

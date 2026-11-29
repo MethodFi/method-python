@@ -130,3 +130,38 @@ def test_available_on_client_without_api_call():
 def test_error_is_a_value_error():
     with pytest.raises(ValueError):
         construct_webhook_event(PAYLOAD, signed_headers(), hmac_secret='other', now=NOW)
+
+
+def test_auth_token_encoding_none_and_validation():
+    raw_headers = signed_headers(authorization=AUTH_TOKEN, method_webhook_signature=None)
+    event = construct_webhook_event(
+        PAYLOAD, raw_headers, auth_token=AUTH_TOKEN, auth_token_encoding='none', now=NOW)
+    assert event['payload']['type'] == 'account.update'
+
+    method = Method(env='dev', api_key='sk_test_offline')
+    client_event = method.webhooks.construct_event(
+        PAYLOAD, raw_headers, auth_token=AUTH_TOKEN, auth_token_encoding='none', now=NOW)
+    assert client_event['payload']['id'] == 'acc_BcRdHNjb9TYKV'
+
+    # Base64 header must fail when auth_token_encoding='none'
+    assert_code('invalid_authorization', payload=PAYLOAD,
+                headers=signed_headers(method_webhook_signature=None),
+                auth_token=AUTH_TOKEN, auth_token_encoding='none', now=NOW)
+
+    with pytest.raises(ValueError, match="auth_token_encoding"):
+        construct_webhook_event(PAYLOAD, raw_headers, auth_token=AUTH_TOKEN, auth_token_encoding='hex', now=NOW)
+
+
+def test_bytes_headers_supported():
+    sig = docs_signature(PAYLOAD, NOW, HMAC_SECRET).encode('ascii')
+    headers = {
+        b'Method-Webhook-Timestamp': str(NOW).encode('ascii'),
+        b'Method-Webhook-Signature': [sig],
+        b'Method-Webhook-Delivery-Id': b'dlv_bytes',
+        b'Authorization': base64.b64encode(AUTH_TOKEN.encode('utf-8')),
+    }
+    event = construct_webhook_event(
+        PAYLOAD.encode('utf-8'), headers, hmac_secret=HMAC_SECRET, auth_token=AUTH_TOKEN, now=NOW)
+    assert event['delivery_id'] == 'dlv_bytes'
+    assert event['timestamp'] == NOW
+    assert event['payload']['id'] == 'acc_BcRdHNjb9TYKV'

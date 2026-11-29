@@ -2,10 +2,11 @@ import json
 import time
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from typing import Any, Dict, Generic, List, Literal, Optional, TypedDict, TypeVar, Union
+from urllib.parse import quote
 
 import requests
 
-from method.configuration import Configuration
+from method.configuration import Configuration, TimeoutType
 from method.errors import MethodError
 from method.version import __version__
 
@@ -37,9 +38,11 @@ class HttpClient:
         base_url: str,
         headers: Optional[Dict[str, str]] = None,
         session: Optional[requests.Session] = None,
+        timeout: Optional[TimeoutType] = None,
     ):
         self._base_url = base_url.rstrip('/')
         self._session = session if session is not None else requests.Session()
+        self._timeout = timeout
         if headers:
             self._session.headers.update(headers)
 
@@ -54,18 +57,25 @@ class HttpClient:
     def _join(self, *segments: Any) -> str:
         parts = [self._base_url]
         for segment in segments:
-            cleaned = str(segment).strip('/')
-            if cleaned:
-                parts.append(cleaned)
+            for part in str(segment).split('/'):
+                if part in ('', '.'):
+                    continue
+                if part == '..':
+                    raise ValueError('Invalid path segment: ..')
+                parts.append(quote(part, safe=''))
         return '/'.join(parts)
 
     def __call__(self, *segments: Any) -> 'HttpClient':
-        return HttpClient(self._join(*segments), session=self._session)
+        return HttpClient(self._join(*segments), session=self._session, timeout=self._timeout)
 
     def __getattr__(self, name: str) -> Any:
+        if name.startswith('_'):
+            raise AttributeError(name)
         upper = name.upper()
         if upper in _HTTP_METHODS:
             def _dispatch(**kwargs: Any) -> requests.Response:
+                if self._timeout is not None and 'timeout' not in kwargs:
+                    kwargs['timeout'] = self._timeout
                 return self._session.request(upper, self._base_url, **kwargs)
             return _dispatch
         return self(name)
@@ -201,12 +211,39 @@ class Resource:
 
     def __init__(self, config: Configuration):
         self.config = config
-        self.client = HttpClient(config.url, headers={
-            'Authorization': 'Bearer {token}'.format(token=config.api_key),
-            'Content-Type': 'application/json',
-            'User-Agent': 'Method-Python/v{version}'.format(version=_sdk_version()),
-            'method-version': config.method_version,
-        })
+        self.client = HttpClient(
+            config.url,
+            headers={
+                'Authorization': 'Bearer {token}'.format(token=config.api_key),
+                'Content-Type': 'application/json',
+                'User-Agent': 'Method-Python/v{version}'.format(version=_sdk_version()),
+                'method-version': config.method_version,
+            },
+            timeout=config.timeout,
+        )
+
+    def _raise_for_error_response(self, raw_response: Any) -> None:
+        try:
+            body = raw_response.json()
+        except ValueError:
+            body = None
+        data = body.get('data') if isinstance(body, dict) else None
+        error = data.get('error') if isinstance(data, dict) else None
+        if not isinstance(error, dict) and isinstance(body, dict) and isinstance(body.get('error'), dict):
+            error = body['error']
+        if not isinstance(error, dict):
+            status = raw_response.status_code
+            error = {
+                'type': (
+                    'INVALID_AUTHORIZATION'
+                    if status in (401, 403)
+                    else ('INVALID_REQUEST' if status < 500 else 'API_ERROR')
+                ),
+                'sub_type': 'HTTP_%d' % status,
+                'message': (raw_response.text or getattr(raw_response, 'reason', None) or '')[:500],
+                'code': status,
+            }
+        raise MethodError.generate(error)
 
     def _make_request(
         self,
@@ -243,11 +280,17 @@ class Resource:
         if headers:
             options['headers'] = headers
 
+        if self.config.timeout is not None:
+            options['timeout'] = self.config.timeout
+
         request_start_time = int(time.time() * 1000)
         raw_response = request_method(**options)
         request_end_time = int(time.time() * 1000)
 
         last_response = LastResponse(raw_response)
+
+        if not raw_response.ok:
+            self._raise_for_error_response(raw_response)
 
         if download_bytes:
             return raw_response.content
@@ -257,7 +300,11 @@ class Resource:
         if raw_response.status_code == 204 or not raw_response.content:
             payload: Any = None
         else:
-            body = raw_response.json()
+            try:
+                body = raw_response.json()
+            except ValueError:
+                self._raise_for_error_response(raw_response)
+                return None  # unreachable
             payload = body if raw else (body.get('data') if isinstance(body, dict) else body)
 
         response: MethodResponse[Any] = MethodResponse(payload, last_response)

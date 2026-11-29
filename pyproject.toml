@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "method-python"
-version = "3.0.0"
+dynamic = ["version"]
 description = "Python library for the Method API"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [
     {name = "Method Financial", email = "engineering@methodfi.com"},
 ]
@@ -18,7 +18,6 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -41,6 +40,9 @@ Homepage = "https://docs.methodfi.com"
 Documentation = "https://docs.methodfi.com"
 Repository = "https://github.com/MethodFi/method-python"
 Issues = "https://github.com/MethodFi/method-python/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "method.version.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["method*"]

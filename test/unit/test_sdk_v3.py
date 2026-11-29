@@ -15,7 +15,7 @@ from method import (
     MethodInvalidRequestError,
     __version__,
 )
-from method.configuration import DEFAULT_METHOD_VERSION
+from method.configuration import DEFAULT_METHOD_VERSION, DEFAULT_TIMEOUT
 from method.resource import HttpClient, MethodResponse
 from method.resources.Opal.Token import (
     AccountFiltersAccountTypesLiterals,
@@ -30,6 +30,7 @@ def make_response(
     body=None,
     *,
     status_code=200,
+    reason='',
     headers=None,
     method='GET',
     path_url='/',
@@ -38,6 +39,8 @@ def make_response(
 ):
     resp = MagicMock(spec=requests.Response)
     resp.status_code = status_code
+    resp.ok = 200 <= status_code < 400
+    resp.reason = reason
     resp.headers = headers or {}
     req = MagicMock()
     req.method = method
@@ -47,12 +50,21 @@ def make_response(
     if raw_bytes is not None:
         resp.content = raw_bytes
         resp.text = text if text is not None else raw_bytes.decode('utf-8', errors='replace')
+        try:
+            resp.json.return_value = json.loads(resp.text)
+        except ValueError as exc:
+            resp.json.side_effect = exc
     elif text is not None:
         resp.text = text
         resp.content = text.encode('utf-8')
+        try:
+            resp.json.return_value = json.loads(text)
+        except ValueError as exc:
+            resp.json.side_effect = exc
     elif status_code == 204 or body is None:
         resp.content = b''
         resp.text = ''
+        resp.json.side_effect = ValueError('No JSON content')
     else:
         encoded = json.dumps(body).encode('utf-8')
         resp.content = encoded
@@ -80,6 +92,7 @@ class RequestRecorder:
             'headers': merged_headers,
             'call_headers': kwargs.get('headers') or {},
             'params': kwargs.get('params'),
+            'timeout': kwargs.get('timeout'),
             'data': json.loads(kwargs['data']) if 'data' in kwargs and kwargs['data'] is not None else None,
             'raw_data': kwargs.get('data'),
         })
@@ -552,3 +565,115 @@ def test_error_handling_and_last_response_metadata():
 
         with pytest.raises(MethodInternalError):
             m.entities.retrieve('ent_err')
+
+
+def test_http_errors_on_downloads_empty_bodies_and_html_pages():
+    m = Method(env='dev', api_key='sk_test')
+    err_404 = {'success': False, 'data': {'error': {'type': 'INVALID_REQUEST', 'sub_type': 'NOT_FOUND', 'code': 404, 'message': 'File not found'}}}
+    err_401 = {'success': False, 'data': {'error': {'type': 'INVALID_AUTHORIZATION', 'sub_type': 'UNAUTHORIZED', 'code': 401, 'message': 'Unauthorized'}}}
+    responses = [
+        make_response(err_404, status_code=404),
+        make_response(err_404, status_code=404),
+        make_response(err_401, status_code=401),
+        make_response(status_code=500, reason='Internal Server Error'),
+        make_response(status_code=401, reason='Unauthorized'),
+        make_response(text='<html><body>502 Bad Gateway</body></html>', status_code=502, reason='Bad Gateway'),
+    ]
+    with RequestRecorder(responses):
+        with pytest.raises(MethodInvalidRequestError) as file_404:
+            m.files.download('file_missing')
+        assert file_404.value.sub_type == 'NOT_FOUND'
+
+        with pytest.raises(MethodInvalidRequestError) as report_404:
+            m.reports.download('rpt_missing')
+        assert report_404.value.sub_type == 'NOT_FOUND'
+
+        with pytest.raises(MethodAuthorizationError):
+            m.files.download('file_unauth')
+
+        with pytest.raises(MethodInternalError) as empty_500:
+            m.entities.retrieve('ent_500')
+        assert empty_500.value.sub_type == 'HTTP_500'
+        assert empty_500.value.code == 500
+
+        with pytest.raises(MethodAuthorizationError) as empty_401:
+            m.entities.retrieve('ent_401')
+        assert empty_401.value.sub_type == 'HTTP_401'
+
+        with pytest.raises(MethodInternalError) as html_502:
+            m.entities.retrieve('ent_502')
+        assert html_502.value.sub_type == 'HTTP_502'
+        assert '502 Bad Gateway' in html_502.value.message
+
+
+def test_method_error_subclasses_exception():
+    assert issubclass(MethodError, Exception)
+    assert issubclass(MethodInvalidRequestError, Exception)
+    assert issubclass(MethodAuthorizationError, Exception)
+    assert issubclass(MethodInternalError, Exception)
+    err = MethodInvalidRequestError({'type': 'INVALID_REQUEST', 'sub_type': 'BAD', 'code': '1', 'message': 'invalid input'})
+    assert isinstance(err, Exception)
+    assert str(err) == 'invalid input'
+
+
+def test_path_segment_encoding_and_traversal_protection():
+    m = Method(env='dev', api_key='sk_test')
+    with RequestRecorder() as rec:
+        m.entities.retrieve('ent 1?x=y#z')
+    assert rec.calls[0]['url'] == 'https://dev.methodfi.com/entities/ent%201%3Fx%3Dy%23z'
+
+    with pytest.raises(ValueError, match='Invalid path segment'):
+        m.entities.retrieve('ent_1/../../teams')
+
+    with pytest.raises(ValueError, match='Invalid path segment'):
+        m.entities('ent_1/../../teams')
+
+
+def test_httpclient_dunder_and_private_attr_guard():
+    import copy
+
+    client = HttpClient('https://dev.methodfi.com/entities')
+    assert not hasattr(client, '__deepcopy__')
+    assert not hasattr(client, '__copy__')
+    assert not hasattr(client, '__setstate__')
+    assert not hasattr(client, '_nonexistent')
+    with pytest.raises(AttributeError):
+        getattr(client, '__deepcopy__')
+    with pytest.raises(AttributeError):
+        getattr(client, '__copy__')
+    with pytest.raises(AttributeError):
+        getattr(client, '_private')
+    copied = copy.deepcopy(client)
+    assert isinstance(copied, HttpClient)
+    assert copied.url == 'https://dev.methodfi.com/entities'
+
+
+def test_request_timeout_default_and_override():
+    m_default = Method(env='dev', api_key='sk_test')
+    m_custom = Method(env='dev', api_key='sk_test', timeout=12.5)
+    m_tuple = Method(env='dev', api_key='sk_test', timeout=(3.0, 15.0))
+    m_none = Method(env='dev', api_key='sk_test', timeout=None)
+
+    with RequestRecorder() as rec:
+        m_default.ping()
+        m_custom.ping()
+        m_tuple.ping()
+        m_none.ping()
+
+    assert DEFAULT_TIMEOUT == 80.0
+    assert rec.calls[0]['timeout'] == 80.0
+    assert rec.calls[1]['timeout'] == 12.5
+    assert rec.calls[2]['timeout'] == (3.0, 15.0)
+    assert rec.calls[3]['timeout'] is None
+
+
+def test_verification_sessions_and_identities_zero_arg_create():
+    m = Method(env='dev', api_key='sk_test')
+    with RequestRecorder() as rec:
+        m.entities('ent_1').verification_sessions.create()
+        m.entities('ent_1').identities.create()
+
+    assert rec.calls[0]['url'] == 'https://dev.methodfi.com/entities/ent_1/verification_sessions'
+    assert rec.calls[0]['data'] == {}
+    assert rec.calls[1]['url'] == 'https://dev.methodfi.com/entities/ent_1/identities'
+    assert rec.calls[1]['data'] == {}

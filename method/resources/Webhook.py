@@ -2,7 +2,7 @@ from typing import TypedDict, Optional, List, Dict, Any, Literal
 
 from method.resource import MethodResponse, Resource, RequestOpts
 from method.configuration import Configuration
-from method.webhook_signature import construct_webhook_event
+from method.webhook_signature import AuthTokenEncodingLiterals, construct_webhook_event
 
 
 WebhookTypesLiterals = Literal[
@@ -286,6 +286,7 @@ class Webhook(TypedDict):
     created_at: str
     updated_at: str
     expand_event: bool
+    auth_token_delivery_encoding: Optional[AuthTokenEncodingLiterals]
     status: Optional[WebhookStatusesLiterals]
     error: Optional[object]
 
@@ -294,6 +295,7 @@ class WebhookCreateOpts(TypedDict):
     type: WebhookTypesLiterals
     url: str
     auth_token: Optional[str]
+    auth_token_delivery_encoding: Optional[AuthTokenEncodingLiterals]
     hmac_secret: Optional[str]
     metadata: Optional[Dict[str, Any]]
     expand_event: Optional[bool]
@@ -331,6 +333,7 @@ class WebhookResource(Resource):
         auth_token: Optional[str] = None,
         tolerance_seconds: int = 300,
         now: Optional[float] = None,
+        auth_token_encoding: AuthTokenEncodingLiterals = 'base64',
     ) -> Dict[str, Any]:
         """Verify an incoming webhook request and return the parsed event. Does not call the API.
 
@@ -343,4 +346,5 @@ class WebhookResource(Resource):
             auth_token=auth_token,
             tolerance_seconds=tolerance_seconds,
             now=now,
+            auth_token_encoding=auth_token_encoding,
         )

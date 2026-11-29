@@ -8,7 +8,7 @@ import hmac
 import json
 import re
 import time
-from typing import Any, Dict, Mapping, Optional, Union
+from typing import Any, Dict, Literal, Mapping, Optional, Union
 
 
 WEBHOOK_SIGNATURE_HEADER = 'method-webhook-signature'
@@ -16,6 +16,8 @@ WEBHOOK_TIMESTAMP_HEADER = 'method-webhook-timestamp'
 WEBHOOK_DELIVERY_ID_HEADER = 'method-webhook-delivery-id'
 DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300
 _TIMESTAMP_RE = re.compile(r'[0-9]{1,12}')
+
+AuthTokenEncodingLiterals = Literal['base64', 'none']
 
 
 class MethodWebhookVerificationError(ValueError):
@@ -27,13 +29,21 @@ class MethodWebhookVerificationError(ValueError):
         self.message = message
 
 
+def _decode_header_str(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode('latin-1')
+    return value
+
+
 def _get_header(headers: Mapping[str, Any], name: str) -> Optional[str]:
-    # Works with dicts, Flask/Werkzeug and Django headers, and case-insensitive mappings.
+    # Works with dicts, Flask/Werkzeug and Django headers, ASGI/WSGI bytes headers, and case-insensitive mappings.
     for key in headers.keys():
-        if key.lower() == name:
+        key_str = _decode_header_str(key)
+        if isinstance(key_str, str) and key_str.lower() == name:
             value = headers[key]
             if isinstance(value, (list, tuple)):
-                return value[0] if value else None
+                value = value[0] if value else None
+            value = _decode_header_str(value)
             return value
     return None
 
@@ -55,6 +65,7 @@ def construct_webhook_event(
     auth_token: Optional[str] = None,
     tolerance_seconds: int = DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
     now: Optional[float] = None,
+    auth_token_encoding: AuthTokenEncodingLiterals = 'base64',
 ) -> Dict[str, Any]:
     """Verify a webhook request and return ``{'payload', 'delivery_id', 'timestamp'}``.
 
@@ -63,8 +74,14 @@ def construct_webhook_event(
     required), and that ``method-webhook-timestamp`` is within ``tolerance_seconds``
     (0 skips the check). ``payload`` must be the raw request body. Does not call the API.
 
+    Set ``auth_token_encoding='none'`` for webhooks configured with
+    ``auth_token_delivery_encoding: 'none'`` (defaults to ``'base64'``).
+
     Raises MethodWebhookVerificationError if the request cannot be verified.
     """
+    if auth_token_encoding not in ('base64', 'none'):
+        raise ValueError("auth_token_encoding must be 'base64' or 'none'")
+
     if not hmac_secret and not auth_token:
         raise MethodWebhookVerificationError(
             'missing_secret', 'Provide the webhook hmac_secret and/or auth_token to verify a webhook.')
@@ -84,7 +101,11 @@ def construct_webhook_event(
         authorization = _get_header(headers, 'authorization')
         if authorization is None:
             raise MethodWebhookVerificationError('missing_header', 'Missing Authorization header.')
-        expected = base64.b64encode(auth_token.encode('utf-8')).decode('ascii')
+        expected = (
+            auth_token
+            if auth_token_encoding == 'none'
+            else base64.b64encode(auth_token.encode('utf-8')).decode('ascii')
+        )
         if not hmac.compare_digest(authorization.strip().encode('utf-8'), expected.encode('utf-8')):
             raise MethodWebhookVerificationError(
                 'invalid_authorization', 'Authorization header does not match the webhook auth_token.')
