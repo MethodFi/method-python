@@ -236,7 +236,7 @@ class EntityAttributesType(TypedDict):
     credit_health_entity_delinquent: Optional[CreditHealthAttribute]
 
 
-class EntityAttributesCreateOpts(TypedDict):
+class EntityAttributesCreateOpts(TypedDict, total=False):
     requested_attributes: Optional[List[EntityRequestableAttributeNamesLiterals]]
     bundles: Optional[List[EntityAttributeBundlesLiterals]]
 

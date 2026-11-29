@@ -139,7 +139,7 @@ AccountAttributesStatusesLiterals = Literal[
 ]
 
 
-class AccountAttributesCreateOpts(TypedDict):
+class AccountAttributesCreateOpts(TypedDict, total=False):
     requested_attributes: Optional[List[AccountRequestableAttributeNamesLiterals]]
     bundles: Optional[List[AccountAttributeBundlesLiterals]]
 

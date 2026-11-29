@@ -617,16 +617,33 @@ def test_method_error_subclasses_exception():
 
 
 def test_path_segment_encoding_and_traversal_protection():
+    from method.resources.Accounts.Attributes import AccountAttributesCreateOpts
+    from method.resources.Entities.Attributes import EntityAttributesCreateOpts
+
     m = Method(env='dev', api_key='sk_test')
     with RequestRecorder() as rec:
         m.entities.retrieve('ent 1?x=y#z')
-    assert rec.calls[0]['url'] == 'https://dev.methodfi.com/entities/ent%201%3Fx%3Dy%23z'
-
-    with pytest.raises(ValueError, match='Invalid path segment'):
+        m.entities.retrieve('ent_1/connect')
         m.entities.retrieve('ent_1/../../teams')
+        m.entities('ent_1/connect').attributes.create()
+        m.entities.withdraw_consent('ent_1/evil')
+        m.elements.token.results('pk_elem_1/extra')
 
-    with pytest.raises(ValueError, match='Invalid path segment'):
-        m.entities('ent_1/../../teams')
+    assert rec.calls[0]['url'] == 'https://dev.methodfi.com/entities/ent%201%3Fx%3Dy%23z'
+    assert rec.calls[1]['url'] == 'https://dev.methodfi.com/entities/ent_1%2Fconnect'
+    assert rec.calls[2]['url'] == 'https://dev.methodfi.com/entities/ent_1%2F..%2F..%2Fteams'
+    assert rec.calls[3]['url'] == 'https://dev.methodfi.com/entities/ent_1%2Fconnect/attributes'
+    assert rec.calls[4]['url'] == 'https://dev.methodfi.com/entities/ent_1%2Fevil/consent'
+    assert rec.calls[5]['url'] == 'https://dev.methodfi.com/elements/token/pk_elem_1%2Fextra/results'
+
+    for bad in ('', '.', '..'):
+        with pytest.raises(ValueError, match='Invalid path segment'):
+            m.entities.retrieve(bad)
+        with pytest.raises(ValueError, match='Invalid path segment'):
+            m.entities(bad)
+
+    assert EntityAttributesCreateOpts.__total__ is False
+    assert AccountAttributesCreateOpts.__total__ is False
 
 
 def test_httpclient_dunder_and_private_attr_guard():

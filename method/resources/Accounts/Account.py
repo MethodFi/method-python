@@ -135,4 +135,4 @@ class AccountResource(Resource):
 
     def withdraw_consent(self, acc_id: str, data: Optional[AccountWithdrawConsentOpts] = None, request_opts: Optional[RequestOpts] = None) -> MethodResponse[Account]:
         payload: AccountWithdrawConsentOpts = data if data is not None else {'type': 'withdraw', 'reason': 'holder_withdrew_consent'}
-        return super(AccountResource, self)._create_with_sub_path('{acc_id}/consent'.format(acc_id=acc_id), payload, request_opts=request_opts)
+        return super(AccountResource, self)._create_with_sub_path((acc_id, 'consent'), payload, request_opts=request_opts)

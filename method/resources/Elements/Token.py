@@ -178,6 +178,4 @@ class ElementTokenResource(Resource):
         return super(ElementTokenResource, self)._create(opts)
 
     def results(self, pk_elem_id: str) -> MethodResponse[ElementResults]:
-        return super(ElementTokenResource, self)._get_with_sub_path(
-            '{_id}/results'.format(_id=pk_elem_id)
-        )
+        return super(ElementTokenResource, self)._get_with_sub_path((pk_elem_id, 'results'))

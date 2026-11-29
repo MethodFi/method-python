@@ -1,12 +1,11 @@
 import json
 import time
 from importlib.metadata import PackageNotFoundError, version as pkg_version
-from typing import Any, Dict, Generic, List, Literal, Optional, TypedDict, TypeVar, Union
-from urllib.parse import quote
+from typing import Any, Dict, Generic, List, Literal, Optional, Sequence, TypedDict, TypeVar, Union
 
 import requests
 
-from method.configuration import Configuration, TimeoutType
+from method.configuration import Configuration, TimeoutType, encode_path_segment
 from method.errors import MethodError
 from method.version import __version__
 
@@ -57,12 +56,7 @@ class HttpClient:
     def _join(self, *segments: Any) -> str:
         parts = [self._base_url]
         for segment in segments:
-            for part in str(segment).split('/'):
-                if part in ('', '.'):
-                    continue
-                if part == '..':
-                    raise ValueError('Invalid path segment: ..')
-                parts.append(quote(part, safe=''))
+            parts.append(encode_path_segment(segment))
         return '/'.join(parts)
 
     def __call__(self, *segments: Any) -> 'HttpClient':
@@ -248,7 +242,7 @@ class Resource:
     def _make_request(
         self,
         method: str,
-        path: Optional[str] = None,
+        path: Optional[Union[str, Sequence[str]]] = None,
         data: Optional[Dict] = None,
         params: Optional[Dict] = None,
         headers: Optional[Dict[str, str]] = None,
@@ -256,10 +250,14 @@ class Resource:
         download: bool = False,
         download_bytes: bool = False,
     ) -> Any:
-        if download or download_bytes:
-            client_path = self.client(path).download if path else self.client.download
+        if path is None:
+            client_path = self.client
+        elif isinstance(path, (list, tuple)):
+            client_path = self.client(*path)
         else:
-            client_path = self.client if not path else self.client(path)
+            client_path = self.client(path)
+        if download or download_bytes:
+            client_path = client_path.download
 
         request_method = getattr(client_path, method)
 
@@ -336,11 +334,11 @@ class Resource:
         return self._make_request('GET', params=params)
 
     @MethodError.catch
-    def _get_with_sub_path(self, path: str) -> MethodResponse[T]:
+    def _get_with_sub_path(self, path: Union[str, Sequence[str]]) -> MethodResponse[T]:
         return self._make_request('GET', path=path)
 
     @MethodError.catch
-    def _get_with_sub_path_and_params(self, path: str, params: Optional[Dict] = None) -> MethodResponse[T]:
+    def _get_with_sub_path_and_params(self, path: Union[str, Sequence[str]], params: Optional[Dict] = None) -> MethodResponse[T]:
         return self._make_request('GET', path=path, params=params)
 
     @MethodError.catch
@@ -353,7 +351,7 @@ class Resource:
         return self._make_request('POST', data=data, headers=headers, params=params)
 
     @MethodError.catch
-    def _create_with_sub_path(self, path: str, data: Dict, request_opts: Optional[RequestOpts] = None) -> MethodResponse[T]:
+    def _create_with_sub_path(self, path: Union[str, Sequence[str]], data: Dict, request_opts: Optional[RequestOpts] = None) -> MethodResponse[T]:
         headers = self._build_request_opts_headers(request_opts)
         return self._make_request('POST', path=path, data=data, headers=headers)
 

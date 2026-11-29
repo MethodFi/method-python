@@ -29,15 +29,11 @@ class ConfigurationOpts(TypedDict, total=False):
     timeout: Optional[TimeoutType]
 
 
-def _encode_path_segments(path: str) -> str:
-    encoded = []
-    for part in str(path).split('/'):
-        if part in ('', '.'):
-            continue
-        if part == '..':
-            raise ValueError('Invalid path segment: ..')
-        encoded.append(quote(part, safe=''))
-    return '/'.join(encoded)
+def encode_path_segment(segment: object) -> str:
+    raw = str(segment)
+    if raw in ('', '.', '..'):
+        raise ValueError(f'Invalid path segment: {raw!r}')
+    return quote(raw, safe='')
 
 
 class Configuration:
@@ -59,8 +55,8 @@ class Configuration:
 
     def add_path(self, path: str):
         copy = deepcopy(self)
-        encoded = _encode_path_segments(path)
-        copy.url = '{url}/{path}'.format(url=self.url.rstrip('/'), path=encoded) if encoded else self.url.rstrip('/')
+        encoded = encode_path_segment(path)
+        copy.url = '{url}/{path}'.format(url=self.url.rstrip('/'), path=encoded)
         return copy
 
     @staticmethod

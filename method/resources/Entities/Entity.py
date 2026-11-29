@@ -170,4 +170,4 @@ class EntityResource(Resource):
 
     def withdraw_consent(self, _id: str, opts: Optional[EntityWithdrawConsentOpts] = None, request_opts: Optional[RequestOpts] = None) -> MethodResponse[Entity]:
         payload: EntityWithdrawConsentOpts = opts if opts is not None else {'type': 'withdraw', 'reason': 'entity_withdrew_consent'}
-        return super(EntityResource, self)._create_with_sub_path('{_id}/consent'.format(_id=_id), payload, request_opts=request_opts)
+        return super(EntityResource, self)._create_with_sub_path((_id, 'consent'), payload, request_opts=request_opts)
