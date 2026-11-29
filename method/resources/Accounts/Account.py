@@ -2,9 +2,9 @@ from typing import TypedDict, Optional, Dict, List, Any, Literal, Union, TypeVar
 from method.resource import MethodResponse, Resource, RequestOpts
 from method.errors import ResourceError
 from method.configuration import Configuration
-from method.resources.Accounts.Types import AccountACH, AccountStatusesLiterals, AccountTypesLiterals, \
-    AccountProductTypesLiterals, AccountSubscriptionTypesLiterals, AccountExpandableFieldsLiterals, \
-    AccountLiability
+from method.resources.Accounts.Types import AccountACH, AccountConsentStatusesLiterals, AccountStatusesLiterals, \
+    AccountTypesLiterals, AccountProductTypesLiterals, AccountSubscriptionTypesLiterals, \
+    AccountExpandableFieldsLiterals, AccountLiability, AccountLiabilityTypesLiterals, AccountOwnershipLiterals
 from method.resources.Accounts.Balances import AccountBalance, AccountBalancesResource
 from method.resources.Accounts.CardBrands import AccountCardBrand, AccountCardBrandsResource
 from method.resources.Accounts.Payoffs import AccountPayoff, AccountPayoffsResource
@@ -16,6 +16,7 @@ from method.resources.Accounts.VerificationSessions import AccountVerificationSe
 from method.resources.Accounts.Products import AccountProduct, AccountProductResource
 from method.resources.Accounts.Attributes import AccountAttributes, AccountAttributesResource
 from method.resources.Accounts.PaymentInstruments import AccountPaymentInstrument, AccountPaymentInstrumentsResource
+from method.resources.Accounts.Preauth import Preauth, AccountPreauthResource
 
 class AccountCreateOpts(TypedDict):
     holder_id: str
@@ -47,7 +48,8 @@ AccountListOpts = TypedDict('AccountListOpts', {
     'holder_id': Optional[str],
     'expand': Optional[List[AccountExpandableFieldsLiterals]],
     'liability.mch_id': Optional[str],
-    'liability.type': Optional[str]
+    'liability.type': Optional[AccountLiabilityTypesLiterals],
+    'liability.ownership': Optional[AccountOwnershipLiterals]
 })
 
 
@@ -55,6 +57,7 @@ class Account(TypedDict):
     id: str
     holder_id: str
     status: AccountStatusesLiterals
+    consent_status: Optional[AccountConsentStatusesLiterals]
     type: AccountTypesLiterals
     ach: Optional[AccountACH]
     liability: Optional[AccountLiability]
@@ -98,6 +101,7 @@ class AccountSubResources:
     products: AccountProductResource
     attributes: AccountAttributesResource
     payment_instruments: AccountPaymentInstrumentsResource
+    preauth: AccountPreauthResource
 
     def __init__(self, _id: str, config: Configuration):
         self.balances = AccountBalancesResource(config.add_path(_id))
@@ -107,6 +111,7 @@ class AccountSubResources:
         self.subscriptions = AccountSubscriptionsResource(config.add_path(_id))
         self.transactions = AccountTransactionsResource(config.add_path(_id))
         self.payment_instruments = AccountPaymentInstrumentsResource(config.add_path(_id))
+        self.preauth = AccountPreauthResource(config.add_path(_id))
         self.updates = AccountUpdatesResource(config.add_path(_id))
         self.verification_sessions = AccountVerificationSessionResource(config.add_path(_id))
         self.products = AccountProductResource(config.add_path(_id))
@@ -122,11 +127,12 @@ class AccountResource(Resource):
     def retrieve(self, acc_id: str, params: Optional[Dict[str, List[AccountExpandableFieldsLiterals]]] = None) -> MethodResponse[Account]:
         return super(AccountResource, self)._get_with_sub_path_and_params(acc_id, params)
 
-    def list(self, params: Optional[AccountListOpts[T]] = None) -> MethodResponse[List[Account]]:
+    def list(self, params: Optional[AccountListOpts] = None) -> MethodResponse[List[Account]]:
         return super(AccountResource, self)._list(params)
 
     def create(self, opts: Union[AccountACHCreateOpts, AccountLiabilityCreateOpts], request_opts: Optional[RequestOpts] = None) -> MethodResponse[Account]:
-        return super(AccountResource, self)._create(opts, request_opts)
+        return super(AccountResource, self)._create(opts, request_opts=request_opts)
 
-    def withdraw_consent(self, acc_id: str, data: AccountWithdrawConsentOpts = { 'type': 'withdraw', 'reason': 'holder_withdrew_consent' }) -> MethodResponse[Account]: # pylint: disable=dangerous-default-value
-        return super(AccountResource, self)._create_with_sub_path('{acc_id}/consent'.format(acc_id=acc_id), data)
+    def withdraw_consent(self, acc_id: str, data: Optional[AccountWithdrawConsentOpts] = None, request_opts: Optional[RequestOpts] = None) -> MethodResponse[Account]:
+        payload: AccountWithdrawConsentOpts = data if data is not None else {'type': 'withdraw', 'reason': 'holder_withdrew_consent'}
+        return super(AccountResource, self)._create_with_sub_path((acc_id, 'consent'), payload, request_opts=request_opts)

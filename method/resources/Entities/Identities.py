@@ -16,6 +16,7 @@ EntityVerificationSessionStatusLiterals = Literal[
 
 class EntityIdentity(TypedDict):
     id: str
+    entity_id: str
     status: EntityVerificationSessionStatusLiterals
     identities: List[EntityIdentityType]
     error: Optional[ResourceError]
@@ -33,5 +34,5 @@ class EntityIdentityResource(Resource):
     def list(self, params: Optional[ResourceListOpts] = None) -> MethodResponse[List[EntityIdentity]]:
         return super(EntityIdentityResource, self)._list(params)
 
-    def create(self, opts: Optional[EntityIdentityType] = {}) -> MethodResponse[EntityIdentity]:  # pylint: disable=dangerous-default-value
-        return super(EntityIdentityResource, self)._create(opts)
+    def create(self, opts: Optional[EntityIdentityType] = None) -> MethodResponse[EntityIdentity]:
+        return super(EntityIdentityResource, self)._create(opts or {})

@@ -1,4 +1,4 @@
-from typing import TypedDict, Optional, Literal, List, Dict
+from typing import TypedDict, Optional, Literal, List, Dict, Any
 
 from method.resource import MethodResponse, Resource
 from method.configuration import Configuration
@@ -80,8 +80,6 @@ ElementTypesLiterals = Literal[
 ElementProducts = Literal[
     'balance',
     'payoff',
-    'transactions',
-    'card_brand',
     'update',
     'sensitive',
     'payment'
@@ -106,7 +104,7 @@ ElementSelectionTypes = Literal[
 class ElementUserEvent(TypedDict):
     type: UserEventTypeLiterals
     timestamp: str
-    metadata: Optional[Dict[str, any]]
+    metadata: Optional[Dict[str, Any]]
 
 
 class IndividualOpts(TypedDict):
@@ -137,7 +135,7 @@ class ConnectElementCreateOpts(TypedDict):
 
 
 class BalanceTransferElementCreateOpts(TypedDict):
-    payment_mount_min: int
+    payout_amount_min: int
     minimum_loan_amount: int
     payout_residual_amount_max: int
     loan_details_requested_amount: int
@@ -180,6 +178,4 @@ class ElementTokenResource(Resource):
         return super(ElementTokenResource, self)._create(opts)
 
     def results(self, pk_elem_id: str) -> MethodResponse[ElementResults]:
-        return super(ElementTokenResource, self)._get_with_sub_path(
-            '{_id}/results'.format(_id=pk_elem_id)
-        )
+        return super(ElementTokenResource, self)._get_with_sub_path((pk_elem_id, 'results'))

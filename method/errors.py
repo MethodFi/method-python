@@ -15,26 +15,27 @@ class MethodErrorOpts(TypedDict):
     code: str
 
 
-class MethodError(BaseException):
+class MethodError(Exception):
     type: MethodErrorTypesLiterals
     sub_type: str
     message: str
     code: str
 
     def __init__(self, opts: MethodErrorOpts):
-        super(MethodError, self).__init__()
-
         self.type = opts.get('type', 'API_ERROR')
         self.sub_type = opts.get('sub_type', '')
         self.message = opts.get('message', '')
         self.code = opts.get('code', '')
+        super(MethodError, self).__init__(self.message)
 
     @staticmethod
     def catch(fn):
         def wrapper(*args, **kwargs):
             res = fn(*args, **kwargs)
-            if (res is not None) and ('error' in res) and ('id' not in res):
-                raise MethodError.generate(res['error'])
+            if res is not None:
+                payload = res._data if hasattr(res, '_data') else res
+                if isinstance(payload, dict) and ('error' in payload) and ('id' not in payload):
+                    raise MethodError.generate(payload['error'])
             return res
         return wrapper
 

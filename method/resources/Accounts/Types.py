@@ -1,16 +1,27 @@
-from typing import Literal, Optional, TypedDict
+from typing import Literal, Optional, List, TypedDict
 
 
 AccountTypesLiterals = Literal[
     'ach',
-    'liability'
+    'liability',
+    'clearing',
+    'debit_card'
 ]
 
 
 AccountStatusesLiterals = Literal[
     'active',
     'disabled',
-    'closed'
+    'closed',
+    'processing',
+    'pending_exchange'
+]
+
+
+AccountConsentStatusesLiterals = Literal[
+    'pending',
+    'withdrawn',
+    'approved'
 ]
 
 
@@ -23,13 +34,20 @@ AccountProductTypesLiterals = Literal[
     'update',
     'attribute',
     'transaction',
-    'payment_instrument'
+    'transactions',
+    'payment_instrument',
+    'payment_instrument.card',
+    'payment_instrument.inbound_achwire_payment',
+    'payment_instrument.network_token'
 ]
 
 
 AccountSubscriptionTypesLiterals = Literal[
+    'attribute',
     'card_brand',
     'payment_instrument',
+    'payment_instrument.card',
+    'payment_instrument.network_token',
     'transaction',
     'update',
     'update.snapshot'
@@ -144,6 +162,7 @@ class AccountLiabilityBase(TypedDict):
     next_payment_due_date: Optional[str]
     next_payment_minimum_amount: Optional[int]
     opened_at: Optional[str]
+    past_due_status: Optional[bool]
 
 
 class AccountLiabilityLoanBase(AccountLiabilityBase):
@@ -170,7 +189,7 @@ class AccountLiabilityCreditCard(AccountLiabilityBase):
 
 
 class AccountLiabilityCollection(AccountLiabilityBase):
-    pass
+    sub_type: str
 
 
 class AccountLiabilityMortgage(AccountLiabilityLoanBase):
@@ -188,12 +207,33 @@ class AccountLiabilityStudentLoansDisbursement(AccountLiabilityLoanBase):
 
 
 class AccountLiabilityStudentLoans(AccountLiabilityBase):
-    disbursements: Optional[AccountLiabilityStudentLoansDisbursement]
+    disbursements: Optional[List[AccountLiabilityStudentLoansDisbursement]]
     sub_type: Optional[AccountLiabilityStudentLoanSubTypesLiterals]
     original_loan_amount: Optional[int]
     term_length: Optional[int]
 
-AccountLiabilitySubTypesLiterals = Literal[    
+
+class AccountLiabilityCreditBuilder(AccountLiabilityBase):
+    sub_type: str
+
+
+class AccountLiabilityLoan(AccountLiabilityBase):
+    sub_type: str
+
+
+class AccountLiabilityInsurance(AccountLiabilityBase):
+    sub_type: str
+
+
+class AccountLiabilityMedical(AccountLiabilityBase):
+    sub_type: str
+
+
+class AccountLiabilityUtility(AccountLiabilityBase):
+    sub_type: str
+
+
+AccountLiabilitySubTypesLiterals = Literal[
     'business',
     'unsecured',
     'lease',
@@ -217,9 +257,10 @@ class AccountLiability(TypedDict):
     type: Optional[AccountLiabilityTypesLiterals]
     sub_type: Optional[AccountLiabilitySubTypesLiterals]
     name: Optional[str]
+    network: Optional[str]
 
 
 class AccountACH(TypedDict):
-    routing: int
-    number: int
+    routing: str
+    number: str
     type: AchAccountSubTypesLiterals

@@ -82,7 +82,7 @@ class EntityVerificationSessionUpdateOpts(TypedDict):
     type: EntityVerificationSessionTypeLiterals
     method: EntityVerificationSessionMethodsLiterals
     sms: Optional[EntityPhoneSmsVerificationUpdate]
-    sma: Optional[object]
+    sna: Optional[object]
     kba: Optional[EntityKbaVerificationAnswerUpdate]
 
 
@@ -112,8 +112,8 @@ class EntityVerificationSessionResource(Resource):
     def list(self, params: Optional[ResourceListOpts] = None) -> MethodResponse[List[EntityVerificationSession]]:
         return super(EntityVerificationSessionResource, self)._list(params)
 
-    def create(self, opts: Optional[EntityVerificationSessionCreateOpts] = {}) -> MethodResponse[EntityVerificationSession]:  # pylint: disable=dangerous-default-value
-        return super(EntityVerificationSessionResource, self)._create(opts)
+    def create(self, opts: Optional[EntityVerificationSessionCreateOpts] = None) -> MethodResponse[EntityVerificationSession]:
+        return super(EntityVerificationSessionResource, self)._create(opts or {})
 
     def update(self, verification_session_id: str, opts: EntityVerificationSessionUpdateOpts) -> MethodResponse[EntityVerificationSession]:
         return super(EntityVerificationSessionResource, self)._update_with_id(verification_session_id, opts)

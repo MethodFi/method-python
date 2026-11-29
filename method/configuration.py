@@ -1,6 +1,10 @@
 from copy import deepcopy
-from typing import TypedDict, Optional, Literal
+from typing import Literal, Optional, Tuple, TypedDict, Union
+from urllib.parse import quote
 
+
+DEFAULT_METHOD_VERSION = '2026-03-30'
+DEFAULT_TIMEOUT: float = 80.0
 
 EnvironmentLiterals = Literal[
     'dev',
@@ -14,28 +18,45 @@ Environments = [
     'production'
 ]
 
+TimeoutType = Union[float, Tuple[float, float]]
 
-class ConfigurationOpts(TypedDict):
+
+class ConfigurationOpts(TypedDict, total=False):
     api_key: str
     env: Optional[EnvironmentLiterals]
     base_url: Optional[str]
+    method_version: Optional[str]
+    timeout: Optional[TimeoutType]
+
+
+def encode_path_segment(segment: object) -> str:
+    raw = str(segment)
+    if raw in ('', '.', '..'):
+        raise ValueError(f'Invalid path segment: {raw!r}')
+    return quote(raw, safe='')
 
 
 class Configuration:
     api_key: str
     url: str
     env: EnvironmentLiterals
+    method_version: str
+    timeout: Optional[TimeoutType]
 
     def __init__(self, opts: ConfigurationOpts):
-        url = opts.get('base_url', 'https://{env}.methodfi.com')
+        url = opts.get('base_url') or 'https://{env}.methodfi.com'
 
         self.__validate(opts)
+        self.env = opts['env']  # type: ignore
         self.api_key = opts.get('api_key', '')
-        self.url = url.format(env=opts.get('env', 'dev'))
+        self.url = url.format(env=self.env)
+        self.method_version = opts.get('method_version') or DEFAULT_METHOD_VERSION
+        self.timeout = opts['timeout'] if 'timeout' in opts else DEFAULT_TIMEOUT
 
     def add_path(self, path: str):
         copy = deepcopy(self)
-        copy.url = '{url}/{path}'.format(url=self.url, path=path)
+        encoded = encode_path_segment(path)
+        copy.url = '{url}/{path}'.format(url=self.url.rstrip('/'), path=encoded)
         return copy
 
     @staticmethod

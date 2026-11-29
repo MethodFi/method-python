@@ -12,11 +12,97 @@ pip install method-python
 ```python
 from method import Method
 
-method = Method(env="production", api_key="{API_KEY}")
+method = Method(env="dev", api_key="{API_KEY}")
 
-# or 
+# or
 
-method = Method({"env": "production", "api_key": "{API_KEY}"})
+method = Method({"env": "dev", "api_key": "{API_KEY}"})
+
+# Optional: override the default Method-Version header (defaults to "2026-03-30")
+method = Method(env="dev", api_key="{API_KEY}", method_version="2026-03-30")
+```
+
+> Use `env="dev"` or `env="sandbox"` while developing and testing. Switch to `env="production"` only when you are ready for live billed traffic.
+
+## Quickstart (`2026-03-30`)
+
+```python
+import os
+from method import Method
+
+method = Method(env="dev", api_key=os.environ["METHOD_API_KEY"])
+
+# 1. Create an individual Entity
+entity = method.entities.create({
+    "type": "individual",
+    "individual": {
+        "first_name": "Kevin",
+        "last_name": "Doyle",
+        "phone": "+16505555555",
+    },
+})
+
+# 2. Create an Opal token for Connect (launch Opal in your frontend with token["token"])
+opal_token = method.opal.token.create({
+    "entity_id": entity["id"],
+    "mode": "connect",
+    "connect": {
+        "selection_type": "multiple",
+        "account_filters": {
+            "include": {
+                "account_types": ["credit_card", "auto_loan", "student_loans"],
+            },
+        },
+    },
+})
+
+# 3. Request Entity Attributes (0-arg or scoped to bundles / requested_attributes)
+attributes = method.entities(entity["id"]).attributes.create({
+    "bundles": ["portfolio_intelligence"],
+})
+
+# 4. Create a Payment with an Idempotency-Key header
+payment = method.payments.create(
+    {
+        "amount": 5000,
+        "source": "acc_source_id",
+        "destination": "acc_liability_id",
+        "description": "Loan Pay",
+    },
+    request_opts={"idempotency_key": "pmt-idem-key-123"},
+)
+```
+
+## Opal
+
+Create and manage Opal tokens, inspect sessions, release balance transfer payments, and list session events:
+
+```python
+# Create an Opal token (supports connect, card_connect, identity_verification,
+# account_verification, transactions, balance_transfer, oauth)
+token = method.opal.token.create({
+    "entity_id": "ent_au22b1fbFJbp8",
+    "mode": "balance_transfer",
+    "balance_transfer": {
+        "loan_amount": 1000000,
+        "minimum_payment": 5000,
+        "maximum_payment": 500000,
+    },
+})
+
+# Retrieve session state and list events using an Opal token
+session_from_token = method.opal.token.retrieve(token["token"])
+events = method.opal.events.list(token["token"])
+
+# Retrieve an Opal session by ID or release Balance Transfer payments (secret key)
+session = method.opal.sessions.retrieve(token["session_id"])
+released = method.opal.sessions.release_payments(
+    token["session_id"],
+    {"source": "acc_Zc4F2aTLt8CBt"},
+)
+
+# Deactivate the Opal token when finished
+method.opal.token.deactivate(token["token"])
 ```
 
 ## Entities
@@ -952,8 +1038,39 @@ webhook = method.webhooks.delete("whk_cSGjA6d9N8y8R");
 #### List Webhooks
 
 ```python
-webhooks = method.webhooks.list();
+webhooks = method.webhooks.list()
 ```
+
+#### Verify a Webhook Request
+
+`construct_event` checks the `Authorization` header (when you pass `auth_token`), the `method-webhook-signature` HMAC (when you pass `hmac_secret`), and that `method-webhook-timestamp` is within 5 minutes, then returns the parsed event. It does not call the API. Pass the raw request body: the signature is computed over the exact bytes Method sent.
+
+```python
+import os
+from flask import Flask, request
+from method import Method, MethodWebhookVerificationError
+
+method = Method(env="dev", api_key=os.environ["METHOD_API_KEY"])
+app = Flask(__name__)
+
+@app.post("/webhook")
+def webhook():
+    try:
+        event = method.webhooks.construct_event(
+            request.get_data(),  # raw body
+            request.headers,
+            hmac_secret=os.environ["METHOD_WEBHOOK_HMAC_SECRET"],
+            auth_token=os.environ["METHOD_WEBHOOK_AUTH_TOKEN"],
+        )
+    except MethodWebhookVerificationError as error:
+        return error.code, 401
+
+    # event["payload"]: { webhook_id, id, type, op, path, event, refs }
+    # event["delivery_id"]: the method-webhook-delivery-id header, stable across retries; use it to deduplicate.
+    return "", 200
+```
+
+Set `tolerance_seconds` to change the 5 minute window, or `0` to skip it. `construct_webhook_event` and `compute_webhook_signature` are also importable directly from `method` for use without a client.
 
 ## Reports
 
@@ -968,19 +1085,61 @@ Reports provide a filtered snapshot view of a specific resource. Method provides
 #### Create Report
 
 ```python
-report = method.reports.create({ "type": "payments.created.current" });
+report = method.reports.create({"type": "payments.created.current"})
+```
+
+#### List Reports
+
+```python
+reports = method.reports.list({"from_date": "2026-03-01", "to_date": "2026-03-30"})
 ```
 
 #### Retrieve Report
 
 ```python
-report = method.reports.retrieve("rpt_cj2mkA3hFyHT5");
+report = method.reports.retrieve("rpt_cj2mkA3hFyHT5")
 ```
 
 #### Download Report
 
 ```python
-reportCSV = method.reports.download("rpt_cj2mkA3hFyHT5");
+report_csv = method.reports.download("rpt_cj2mkA3hFyHT5")
+```
+
+## Report Schedules
+
+```python
+schedule = method.report_schedules.create({
+    "type": "payments.created.previous_day",
+    "email_recipients": ["reports@example.com"],
+})
+schedules = method.report_schedules.list()
+schedule = method.report_schedules.retrieve(schedule["id"])
+schedule = method.report_schedules.update(schedule["id"], {
+    "email_recipients": ["ops@example.com"],
+})
+method.report_schedules.delete(schedule["id"])
+```
+
+## Files, Intents, and Preauth Signals
+
+```python
+# Retrieve and download a File artifact (returns raw bytes)
+file_meta = method.files.retrieve("file_jZWkPMhXPeYAn")
+file_bytes = method.files.download("file_jZWkPMhXPeYAn")
+
+# Record an Intent
+intent = method.intents.create({
+    "event": "lending.application_started",
+    "identity": {"entity_id": "ent_au22b1fbFJbp8"},
+    "context": {"source": "app"},
+})
+
+# Create and retrieve a PreauthSignals assessment on a credit card Account
+preauth = method.accounts("acc_4m9amk4KFiaQX").preauth.create({
+    "purchase": {"amount": 9999, "mcc": "4511"},
+})
+preauth = method.accounts("acc_4m9amk4KFiaQX").preauth.retrieve(preauth["id"])
 ```
 
 ## Simulations
@@ -993,21 +1152,25 @@ This ensures that your application handles all cases for multistep flows that wo
 
 ### Core
 
-#### Update a payment"s status
+#### Update a payment's status
 
 ```python
-payment = method
-  .simulate
-  .payments
-  .update("pmt_rPrDPEwyCVUcm", { "status": "processing" });
+payment = (
+    method
+    .simulate
+    .payments
+    .update("pmt_rPrDPEwyCVUcm", {"status": "processing"})
+)
 ```
 
 #### Create a Transaction
 
 ```python
-transaction = method
-  .simulate
-  .accounts("acc_r6JUYN67HhCEM")
-  .transactions
-  .create();
+transaction = (
+    method
+    .simulate
+    .accounts("acc_r6JUYN67HhCEM")
+    .transactions
+    .create()
+)
 ```
