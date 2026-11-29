@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "method-python"
+version = "3.0.0"
+description = "Python library for the Method API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [
+    {name = "Method Financial", email = "engineering@methodfi.com"},
+]
+keywords = ["method", "methodfi", "fintech", "payments", "liabilities", "api", "sdk"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = [
+    "requests>=2.31.0,<3.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.urls]
+Homepage = "https://docs.methodfi.com"
+Documentation = "https://docs.methodfi.com"
+Repository = "https://github.com/MethodFi/method-python"
+Issues = "https://github.com/MethodFi/method-python/issues"
+
+[tool.setuptools.packages.find]
+include = ["method*"]
+exclude = ["test*"]
+
+[tool.setuptools.package-data]
+method = ["py.typed"]

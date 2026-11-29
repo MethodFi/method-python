@@ -5,39 +5,63 @@ on:
     branches-ignore:
       - 'main'
       - 'release'
+  pull_request:
   workflow_dispatch:
+    inputs:
+      run_integration:
+        description: 'Run live dev API integration tests via Doppler'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
-  pytest:
+  unit-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.9', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies and package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" build
+
+      - name: Run offline unit tests
+        run: |
+          pytest -v -m "not integration"
+
+      - name: Verify sdist and wheel build
+        if: matrix.python-version == '3.13'
+        run: |
+          python -m build
+
+  integration-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_integration
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.12'
 
       - name: Install Doppler
         run: |
           (curl -Ls https://cli.doppler.com/install.sh || wget -qO- https://cli.doppler.com/install.sh) | sudo sh
 
-      - name: Install dependencies
+      - name: Install dependencies and package
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -e ".[dev]"
 
-      - name: Install local package
+      - name: Run live dev API integration tests
         run: |
-          pip install -e .
-
-      - name: Debug environment
-        run: |
-          pip list
-          python -c "from importlib.metadata import version; print(version('method-python'))"
-
-      - name: Execute pytest
-        run: |
-          doppler run -t ${{ secrets.TEST_DOPPLER_TOKEN }} -- pytest -v
+          doppler run -t ${{ secrets.TEST_DOPPLER_TOKEN }} -- pytest -v -m integration

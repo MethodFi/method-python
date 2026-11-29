@@ -33,8 +33,10 @@ class MethodError(BaseException):
     def catch(fn):
         def wrapper(*args, **kwargs):
             res = fn(*args, **kwargs)
-            if (res is not None) and ('error' in res) and ('id' not in res):
-                raise MethodError.generate(res['error'])
+            if res is not None:
+                payload = res._data if hasattr(res, '_data') else res
+                if isinstance(payload, dict) and ('error' in payload) and ('id' not in payload):
+                    raise MethodError.generate(payload['error'])
             return res
         return wrapper
 
